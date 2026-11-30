@@ -1,9 +1,12 @@
 import base64
+import shutil
 import subprocess
 
 import pytest
 
 from orbi import ed25519, updater
+
+pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="needs git (the Docker image has none)")
 
 SEED = bytes(range(32))  # test key only; the real release key never leaves the maintainer's PC
 
@@ -103,3 +106,13 @@ def test_sync_refuses_local_changes(repos):
     (checkout / "orbi" / "__main__.py").write_text("local edit\n")
     with pytest.raises(updater.UpdateError, match="local changes"):
         updater.sync_signed_tag(tmp / "data", 8470, launch_helper=lambda *a: None)
+
+
+def test_sync_leaves_other_branches_alone(repos):
+    work, checkout, origin, tmp = repos
+    publish(work, "1.1.0", "print('two')\n")
+    run(checkout, "checkout", "-q", "-b", "add-linux")
+    with pytest.raises(updater.UpdateError, match="isn't on main"):
+        updater.sync_signed_tag(tmp / "data", 8470, launch_helper=lambda *a: None)
+    assert run(checkout, "rev-parse", "--abbrev-ref", "HEAD") == "add-linux"
+    assert (checkout / "VERSION").read_text().strip() == "1.0.0"

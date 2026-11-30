@@ -289,6 +289,9 @@ def sync_signed_tag(data_dir: Path, port: int, launch_helper=None) -> dict | Non
     the tag's files, made with the key built into this app. Returns what was installed, or None."""
     if not is_git_checkout():
         raise UpdateError("Not a git checkout")
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
+    if branch != "main":  # checking out main would replace this branch's own code (e.g. a fork's add-linux)
+        raise UpdateError(f"This checkout isn't on main ({branch}), so it isn't synced. Update it with git pull.")
     _git("fetch", "--quiet", "--tags", "origin", "main")
     tags = [t for t in _git("tag", "-l", "v*").split() if parse(t)]
     if not tags:

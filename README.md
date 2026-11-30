@@ -2,11 +2,11 @@
 
 A fork of [Orbi Control](https://github.com/inspectormamba/orbi-app) that adds Linux support: a native install that runs as a systemd service, and a Docker image. Orbi Control is a local replacement for the Netgear Orbi app. It talks to the Orbi directly over its local admin API (no Netgear cloud) and serves a web app you can use from that machine or install on your phone's home screen. Upstream is tested against an RBR750 + two RBS750 satellites on firmware V7.2.8.8.
 
-> **About this fork.** It's based on upstream v1.2.9 and adds to it rather than changing it: Windows and macOS are as upstream describes, apart from a few small fixes listed under [What this fork changes](#what-this-fork-changes), which haven't been tested on those systems. Tested on Ubuntu 26.04 (x86-64, systemd 259, Python 3.14), natively and in Docker 29; 64-bit ARM is supported but untested. Install it from a git clone, not a zip download: upstream's in-app updater installs upstream's own releases, which don't have the Linux support (see [Keeping this fork up to date](#keeping-this-fork-up-to-date)).
+> **About this fork.** It lives at [degville/orbi-app](https://github.com/degville/orbi-app) on the `add-linux` branch. It's based on upstream v1.3.2 and adds to it rather than changing it: Windows and macOS are as upstream describes, apart from a few small fixes listed under [What this fork changes](#what-this-fork-changes), which haven't been tested on those systems. Tested on Ubuntu 26.04 (x86-64, systemd 259, Python 3.14), natively and in Docker 29; 64-bit ARM is supported but untested. Install it from a git clone, not a zip download: upstream's in-app updater installs upstream's own releases, which don't have the Linux support (see [Keeping this fork up to date](#keeping-this-fork-up-to-date)).
 
 ## Running on Linux
 
-Needs systemd 256 or newer (`systemctl --version`), Python 3.12+ and Firefox (your distribution's package, Firefox ESR or the Ubuntu snap). In a git clone of this fork:
+Needs systemd 256 or newer (`systemctl --version`), Python 3.12+, git and Firefox (your distribution's package, Firefox ESR or the Ubuntu snap). Get it with `git clone -b add-linux https://github.com/degville/orbi-app.git`, then in that folder:
 
 ```bash
 ./install-linux.sh             # venv + deps, a systemd user service (starts at boot, restarts if it stops), starts it now
@@ -52,12 +52,12 @@ History, devices, profiles, schedules, settings, PINs and saved passwords all co
 
 ## Keeping this fork up to date
 
-This version of the app never updates a git checkout itself, and the Docker image never updates in place, so updates are by hand:
+A checkout of `add-linux` never updates itself (upstream's automatic git sync only runs on `main` here, see below), and the Docker image never updates in place, so updates are by hand:
 
 - **Native:** `git pull`, then `./install-linux.sh` again. It installs any new dependencies and restarts the service, which the next start reports as "shut down without Quit".
 - **Docker:** `git pull`, then `docker compose up -d --build`.
-- **Upstream changes:** `git remote add upstream https://github.com/inspectormamba/orbi-app.git` once, then `git fetch upstream && git merge upstream/main`, and run the tests before deploying. Look out for upstream changes to the platform back ends in `orbi/osdep/` that `linux.py` and `container.py` need as well, such as a new geckodriver pin.
-- **From upstream 1.3.2 on,** while "Allow updates" is on (More → App → Updates), a git checkout tries twice a day to move `main` to upstream's newest signed release. With this fork committed on `main` that's refused (it only fast-forwards) and logged as a warning; from any other branch it would check out `main`, replacing this fork's code. Once you've merged 1.3.2 or later, turn "Allow updates" off and follow upstream's releases on GitHub.
+- **Bringing in upstream changes** (the fork's maintainer): with upstream as a remote (`git remote add upstream https://github.com/inspectormamba/orbi-app.git`), merge `upstream/main` into `main`, then `main` into `add-linux`, and run the tests before deploying. Look out for upstream changes to the platform back ends in `orbi/osdep/` that `linux.py` and `container.py` need as well, such as a new geckodriver pin.
+- **Upstream's automatic git sync** (from 1.3.2) moves a checkout of `main` to upstream's newest signed release about twice a day, while "Allow updates" is on (More → App → Updates). Upstream switched any other branch to `main` first, which would have replaced `add-linux` with upstream's code, so this fork only syncs a checkout that's already on `main`. On `add-linux` the app just logs that it skipped the sync, and the Updates card still says when upstream has a newer version. Don't deploy from `main`: it has no Linux support.
 
 ## How Linux differs
 
@@ -72,7 +72,7 @@ This version of the app never updates a git checkout itself, and the Docker imag
 | Phone access | `allow-phone-access.ps1` | nothing to do unless `ufw` or `firewalld` is on | as Linux (host networking) |
 | Router admin pages | Firefox | Firefox: distribution package, ESR or snap | Firefox ESR in the image |
 | Second DHCP server check | yes | no: the DHCP port needs root | no |
-| Updates | in-app, signed upstream releases | `git pull` + `./install-linux.sh` | `git pull` + `docker compose up -d --build` |
+| Updates | in-app, signed upstream releases; a git clone follows them by itself | `git pull` + `./install-linux.sh` | `git pull` + `docker compose up -d --build` |
 | Data folder | `%LOCALAPPDATA%\OrbiControl` | `~/.local/share/OrbiControl` | the `/data` volume |
 
 ## What this fork changes
@@ -94,8 +94,9 @@ This version of the app never updates a git checkout itself, and the Docker imag
 - A saved router password that can't be decrypted (its key lost, say) no longer stops the app starting: it starts without the router and logs that the password needs entering again under More → Router ([orbi/monitor.py](orbi/monitor.py)).
 - On macOS, alerts raised before the tray icon appears, or with `--no-tray`, now show as notifications too.
 - The second DHCP server check's hint says "a firewall on this PC" instead of "Windows Firewall".
+- Upstream's automatic git sync only runs on a checkout of `main`, instead of switching other branches to `main` first ([orbi/updater.py](orbi/updater.py)).
 
-**Tests:** [tests/test_osdep_linux.py](tests/test_osdep_linux.py) and [tests/test_osdep_container.py](tests/test_osdep_container.py), plus Linux and container cases in `tests/test_routercert.py`, `tests/test_updater.py` and `tests/test_monitor.py`. The suite passes on Linux, natively and inside the image (see [Development](#development)).
+**Tests:** [tests/test_osdep_linux.py](tests/test_osdep_linux.py) and [tests/test_osdep_container.py](tests/test_osdep_container.py), plus Linux and container cases in `tests/test_routercert.py`, `tests/test_updater.py` and `tests/test_monitor.py`, and a branch case in `tests/test_git_sync.py`. The suite passes on Linux, natively and inside the image (see [Development](#development)).
 
 ---
 
@@ -226,7 +227,7 @@ Everything else — the dashboard at http://localhost:8470, the PIN, profiles, s
 
 ## Updating
 
-> **This fork:** the in-app updater below checks and installs *upstream's* releases, which don't have the Linux support. So install this fork from git and update it as described in [Keeping this fork up to date](#keeping-this-fork-up-to-date). Clicking Update in a zip download of this fork would put upstream's release in its place: on Linux that fails and the current version is put back; on Windows and macOS it drops this fork's small fixes.
+> **This fork:** the in-app updater below checks and installs *upstream's* releases, which don't have the Linux support, and here its automatic git sync only runs on `main`. So install this fork from a git clone of `add-linux` and update it as described in [Keeping this fork up to date](#keeping-this-fork-up-to-date). Clicking Update in a zip download of this fork would put upstream's release in its place: on Linux that fails and the current version is put back; on Windows and macOS it drops this fork's small fixes.
 
 Download the zip from GitHub (Code → Download ZIP) and the app can update itself. Clone with git instead if you'd rather review every change yourself; a git copy never updates itself.
 
@@ -265,4 +266,4 @@ Dockerfile, compose.yaml               this fork: the Docker image and how to ru
 - `pip install -r requirements.txt`, then `pip install -r requirements-dev.txt`, then `pytest`. `requirements.txt` pins every package with its hashes; change versions in `requirements.in` and run `scripts/lock_requirements.py`. The tests use a fake router: schedules (including overnight and week-wrap), precedence of pause, extra time and schedules, enforcement and self-healing, outage detection, auth and lockout, and the full API.
 - `tests/live/live_e2e.py <url> <mac> <ip>` runs against a real router through a running instance. It briefly pauses one test device and confirms with ping that the device really goes offline.
 - `tests/live/screenshots.py <url> <pin> <outdir> [light]` takes phone-sized screenshots of every screen.
-- **This fork, on Linux:** set up the same way with `.venv/bin/python`. To run the suite inside the image as well: `docker build -t orbi-control:test .`, then `docker run --rm -v "$PWD/tests:/app/tests:ro" -v "$PWD/scripts:/app/scripts:ro" -e ORBI_SECRET_KEY_FILE=/tmp/test.key orbi-control:test sh -c 'pip install -q --target /tmp/pt pytest httpx && PYTHONPATH=/tmp/pt python -m pytest -q -p no:cacheprovider tests'`. One test is Windows-only and one only applies to a git checkout, so they're skipped.
+- **This fork, on Linux:** set up the same way with `.venv/bin/python`. To run the suite inside the image as well: `docker build -t orbi-control:test .`, then `docker run --rm -v "$PWD/tests:/app/tests:ro" -v "$PWD/scripts:/app/scripts:ro" -e ORBI_SECRET_KEY_FILE=/tmp/test.key orbi-control:test sh -c 'pip install -q --target /tmp/pt pytest httpx && PYTHONPATH=/tmp/pt python -m pytest -q -p no:cacheprovider tests'`. Tests that need Windows, the `git` program or a git checkout are skipped there.
