@@ -6,6 +6,7 @@ supervisor if it ever dies, so one bad router response can't stop monitoring.
 import contextvars
 import json
 import logging
+import os
 import re
 import secrets
 import socket
@@ -1872,6 +1873,23 @@ class Monitor:
         except Exception:
             log.exception("firmware check failed")
         self.check_updates()
+        if updater.is_git_checkout() and config.load()["check_updates"]:
+            self.sync_git_checkout()
+
+    def sync_git_checkout(self):
+        """A git checkout follows the signed release tags (no click). Turning updates off stops this too."""
+        from . import updater
+        try:
+            res = updater.sync_signed_tag(config.DATA_DIR, config.load()["port"])
+        except updater.UpdateError as e:
+            log.warning("git sync skipped: %s", e)
+            return
+        if not res:
+            return
+        self.store.event("update", f"Installing Orbi Control {res['to']}", detail=f"from {res['from']} (git sync)")
+        if self.tamper:
+            self.tamper.stopped(f"updating to {res['to']}")
+        threading.Timer(3, os._exit, (0,)).start()  # the helper restarts the app on the new code
 
     # ---- router firmware ----
     def check_firmware(self) -> dict:
@@ -2039,7 +2057,36 @@ class Monitor:
         return st
 
     def maintenance_loop(self):
-        self._every(lambda: 6 * 3600, self.store.prune)
+        self._every(lambda: 6 * 3600, self._maintenance_pass)
+
+    def _maintenance_pass(self):
+        self.store.prune()
+        self.forget_stale_devices()
+
+    def forget_stale_devices(self, now: float | None = None) -> int:
+        """Remove devices that have been offline longer than forget_stale_devices_days.
+
+        Skipped: devices blocked by hand, never-blocked devices, and devices the router is blocking right now.
+        Profile assignments go with the row; a device that comes back is treated as brand new (default profile,
+        and held if hold_new_devices is on). History (events, router log) is kept.
+        """
+        days = int(config.load().get("forget_stale_devices_days") or 0)
+        if days <= 0:
+            return 0
+        cutoff = (now or time.time()) - days * 86400
+        protected = self.protected_macs()
+        blocked = {r["mac"] for r in self.store.q("SELECT mac FROM applied_blocks")}
+        stale = [d for d in self.store.q(
+            "SELECT mac, alias, router_name, last_seen FROM devices WHERE online=0 AND manual_block=0 "
+            "AND last_seen IS NOT NULL AND last_seen < ?", (cutoff,))
+            if d["mac"] not in protected and d["mac"] not in blocked]
+        for d in stale:
+            name = d["alias"] or d["router_name"] or d["mac"]
+            last = datetime.fromtimestamp(d["last_seen"]).strftime("%Y-%m-%d")
+            self.store.x("DELETE FROM devices WHERE mac=?", (d["mac"],))
+            self.store.event("device", f"Forgot {name}",
+                             detail=f"Not seen since {last}; removed after {days} days offline", mac=d["mac"])
+        return len(stale)
 
 
 def fmt_duration(seconds: float) -> str:

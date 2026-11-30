@@ -2,6 +2,19 @@
 
 What changed in each version, newest first. The same notes appear in the app under More → Updates.
 
+## 1.3.2 (2026-11-29)
+
+Git copies now keep up with releases by themselves. A copy cloned with git (this PC and the Mac) checks about twice a day for a newer signed release, checks it against the release key, and installs it and restarts. Turning updates off stops it. A copy with local changes is left alone.
+
+## 1.3.1 (2026-11-29)
+
+Fixes the update check. It now compares with the version the app is running, so an update that's already on disk tells you to restart instead of saying you're up to date. Check now confirms when it has run.
+
+## 1.3.0 (2026-11-29)
+
+Remove devices that have been offline for a while (off by default)
+Under More → App → Monitoring, turn on Remove devices that have been offline for a while and pick 30, 60, 90 or 180 days. Each removal is logged in the activity log. Devices you blocked by hand, never-blocked devices, and devices being blocked on the router right now are kept. A removed device that comes back is treated as new.
+
 ## 1.2.9 (2026-11-26)
 
 ### Easier to find your way around
