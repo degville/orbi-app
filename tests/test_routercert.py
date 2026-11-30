@@ -316,6 +316,10 @@ def test_gateway_mac_reads_the_arp_table(monkeypatch):
                   "  192.168.1.1           c8-9e-43-00-00-01     dynamic\n") if osdep.IS_WINDOWS else (
                   "? (192.168.1.1) at c8:9e:43:00:00:01 on en0 ifscope [ethernet]\n")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: Done)
+    if osdep.IS_LINUX:  # Linux reads the kernel's table instead of running arp
+        monkeypatch.setattr("orbi.osdep.linux._read", lambda path: (
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            "192.168.1.1      0x1         0x2         c8:9e:43:00:00:01     *        eth0\n"))
     assert routercert.gateway_mac("192.168.1.1") == "C8:9E:43:00:00:01"
     assert routercert.gateway_mac("192.168.1.2") is None
 

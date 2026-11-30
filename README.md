@@ -1,8 +1,105 @@
-# Orbi Control
+# Orbi Control (Linux fork)
 
-A local replacement for the Netgear Orbi app. It runs on a Windows PC or a Mac, talks to the Orbi directly over its local admin API (no Netgear cloud), and serves a web app you can use from that machine or install on your phone's home screen. Tested against an RBR750 + two RBS750 satellites on firmware V7.2.8.8.
+A fork of [Orbi Control](https://github.com/inspectormamba/orbi-app) that adds Linux support: a native install that runs as a systemd service, and a Docker image. Orbi Control is a local replacement for the Netgear Orbi app. It talks to the Orbi directly over its local admin API (no Netgear cloud) and serves a web app you can use from that machine or install on your phone's home screen. Upstream is tested against an RBR750 + two RBS750 satellites on firmware V7.2.8.8.
 
-> **Windows and macOS.** The same code runs on both; the OS-specific parts (secret storage, the tamper-evidence log, auto-start, notifications) live behind `orbi/osdep/`. This README is written for Windows; see **[Running on macOS](#running-on-macos)** for the differences and the Mac install steps.
+> **About this fork.** It's based on upstream v1.2.9 and adds to it rather than changing it: Windows and macOS are as upstream describes, apart from a few small fixes listed under [What this fork changes](#what-this-fork-changes), which haven't been tested on those systems. Tested on Ubuntu 26.04 (x86-64, systemd 259, Python 3.14), natively and in Docker 29; 64-bit ARM is supported but untested. Install it from a git clone, not a zip download: upstream's in-app updater installs upstream's own releases, which don't have the Linux support (see [Keeping this fork up to date](#keeping-this-fork-up-to-date)).
+
+## Running on Linux
+
+Needs systemd 256 or newer (`systemctl --version`), Python 3.12+ and Firefox (your distribution's package, Firefox ESR or the Ubuntu snap). In a git clone of this fork:
+
+```bash
+./install-linux.sh             # venv + deps, a systemd user service (starts at boot, restarts if it stops), starts it now
+./uninstall-linux.sh [--purge] # stop and remove the service; --purge also removes data and saved secrets
+```
+
+It runs in the background with **no tray icon**: use the web app at http://localhost:8470, or `http://<this machine's address>:8470` on a phone, and phone alerts for notifications (alerts also show on the desktop while someone is logged in). Its log is in `~/.local/share/OrbiControl/logs` and `journalctl --user -u orbi-control`.
+
+- **Choose the PIN straight away.** Most Linux machines don't firewall incoming connections, so the app is reachable from your Wi-Fi as soon as it starts, and whoever opens it first sets the PIN. The install script opens http://localhost:8470 for you. If `ufw` or `firewalld` is on, allow port 8470 from your home network only (e.g. `sudo ufw allow from 192.168.1.0/24 to any port 8470 proto tcp`).
+- **Second DHCP server check:** Linux only lets privileged programs use the DHCP port (68), so this check says it can't run. The fake-router (ARP) check works as normal.
+- **Stopping it:** there's no tray Quit, so stopping the service (`systemctl --user stop orbi-control`) is reported as "shut down without Quit" when it next starts. A restart of the machine isn't.
+- **Anti-tamper:** the second copy of every alert goes in the journal. Its files belong to root, so clearing them needs `sudo`, but like macOS's log it is size-bounded and can rotate out before 90 days on a busy machine. The install script warns if the journal isn't kept across restarts or Orbi Control can't read it back.
+
+## Running in Docker
+
+The same app as a container image, for a Linux host on the home network. It runs headless like the native install, with Firefox ESR inside the image. In a git clone of this fork:
+
+```bash
+docker compose up -d --build     # build the image and start it; it restarts with Docker unless you stop it
+docker compose logs -f           # its log (also kept in the data volume)
+docker compose down              # stop it (add -v only if you mean to delete its data and key)
+```
+
+Then open `http://<the host's address>:8470` and **choose the PIN straight away**: whoever opens it first sets it.
+
+- **Host networking is required** (`network_mode: host` in [compose.yaml](compose.yaml)). The app reads the ARP table, uses multicast and recognizes this machine's own hardware address so it never blocks itself; none of that works from Docker's private network. That rules out Docker Desktop on a Mac or PC.
+- **Two volumes.** `/data` holds settings, history and logs; back it up. `/keys` holds the key that seals saved passwords (the router password, the phone-alert code, the check-in address and so on), made the first time it's needed. Keep it too, but apart from the `/data` backups, which are no use to anyone without it. If the key is lost, enter those passwords again. To use your own key instead (32+ random bytes, e.g. a Docker secret), point `ORBI_SECRET_KEY_FILE` at it.
+- **Time zone:** schedules run on the host's local time (`/etc/localtime` is mounted). Or set `TZ`, e.g. `TZ=Europe/London`.
+- **Locked down:** it runs as an unprivileged user with every capability dropped and a read-only filesystem, and nothing in the image is setuid, so `no-new-privileges` would add nothing (and Docker from the Ubuntu snap can't start containers with it). The cost: the second DHCP server check can't use the DHCP port (68), so it says it can't run.
+- **Anti-tamper:** the second copy of every alert is a file in `/data`, so it catches history deleted from the database and settings changed while stopped, but not someone who can reach the volume: keep the host locked down. `docker stop` counts as a deliberate stop; anything else that ends it (`docker kill`, a crash) is reported as "shut down without Quit".
+- **Other machines:** run the same commands in a clone there, or build the image for your registry (`docker buildx build --platform linux/arm64 …` for 64-bit ARM) and point `image:` in `compose.yaml` at it.
+
+## Moving an existing install to Linux
+
+History, devices, profiles, schedules, settings, PINs and saved passwords all come along, as with upstream's [move to a Mac](#moving-an-existing-install-from-windows-to-a-mac):
+
+1. **On the old machine** (the app can keep running): `.venv\Scripts\python -m orbi.migrate export orbi-move.zip` on Windows, or `.venv/bin/python -m orbi.migrate export orbi-move.zip` on a Mac or a native Linux install.
+2. **Stop the old install for good:** on Windows or a Mac, Quit from the tray first. Then run `uninstall.ps1` (Windows), `./uninstall-macos.sh` (Mac) or `./uninstall-linux.sh` (Linux). Two copies would both sign in to the router and fight over the schedules.
+3. **Import it before the first start**, in the git clone on the new machine:
+   - native: `python3 -m orbi.migrate import orbi-move.zip`, then `./install-linux.sh`;
+   - Docker: put `orbi-move.zip` next to `compose.yaml`, run `docker compose run --rm -v ./orbi-move.zip:/import/orbi-move.zip:ro orbi-control python -m orbi.migrate import /import/orbi-move.zip`, then `docker compose up -d`.
+4. Sign in with your usual PIN, and **delete `orbi-move.zip`** from both machines: it holds the router password.
+
+## Keeping this fork up to date
+
+This version of the app never updates a git checkout itself, and the Docker image never updates in place, so updates are by hand:
+
+- **Native:** `git pull`, then `./install-linux.sh` again. It installs any new dependencies and restarts the service, which the next start reports as "shut down without Quit".
+- **Docker:** `git pull`, then `docker compose up -d --build`.
+- **Upstream changes:** `git remote add upstream https://github.com/inspectormamba/orbi-app.git` once, then `git fetch upstream && git merge upstream/main`, and run the tests before deploying. Look out for upstream changes to the platform back ends in `orbi/osdep/` that `linux.py` and `container.py` need as well, such as a new geckodriver pin.
+- **From upstream 1.3.2 on,** while "Allow updates" is on (More → App → Updates), a git checkout tries twice a day to move `main` to upstream's newest signed release. With this fork committed on `main` that's refused (it only fast-forwards) and logged as a warning; from any other branch it would check out `main`, replacing this fork's code. Once you've merged 1.3.2 or later, turn "Allow updates" off and follow upstream's releases on GitHub.
+
+## How Linux differs
+
+| | Windows (upstream) | Linux | Docker |
+|---|---|---|---|
+| Runs as | tray app, started at logon by a scheduled task | systemd user service; lingering starts it at boot with nobody logged in | container, restarted by Docker, with a health check |
+| Tray icon | yes | no: use the web app | no |
+| Notifications | tray toasts | phone alerts, plus `notify-send` while someone is logged in to a desktop | phone alerts |
+| Saved passwords | DPAPI | `systemd-creds --user`: this machine's key, this user only | sealed with a key file in the `/keys` volume |
+| Tamper-evidence copy | Application event log | the systemd journal | a file in the `/data` volume |
+| Deliberate stop | tray → Quit | none: stopping the service is reported | `docker stop` |
+| Phone access | `allow-phone-access.ps1` | nothing to do unless `ufw` or `firewalld` is on | as Linux (host networking) |
+| Router admin pages | Firefox | Firefox: distribution package, ESR or snap | Firefox ESR in the image |
+| Second DHCP server check | yes | no: the DHCP port needs root | no |
+| Updates | in-app, signed upstream releases | `git pull` + `./install-linux.sh` | `git pull` + `docker compose up -d --build` |
+| Data folder | `%LOCALAPPDATA%\OrbiControl` | `~/.local/share/OrbiControl` | the `/data` volume |
+
+## What this fork changes
+
+**Linux:**
+- [orbi/osdep/linux.py](orbi/osdep/linux.py), the Linux back end behind upstream's `orbi/osdep/` interface: saved passwords through `systemd-creds --user` (with the machine's key rather than the TPM, which would tie them to Secure Boot state that a firmware update can change), the tamper-evidence copy in the journal (written to journald's own socket, read back only for this user), networking from `/proc/net/arp`, `ip -j addr` and `/sys/class/net`, the DHCP server from NetworkManager or systemd-networkd, and desktop notifications through `notify-send`.
+- Firefox snap support: geckodriver gets a profile folder the snap can read (`osdep.geckodriver_args()`, used by [orbi/routerui.py](orbi/routerui.py)); otherwise the snap can't open the profile geckodriver makes in `/tmp`.
+- Pinned geckodriver 0.37.1 for Linux x86-64 and 64-bit ARM, checked against Mozilla's release signatures like upstream's Windows and macOS pins.
+- No tray on Linux ([orbi/__main__.py](orbi/__main__.py)), so `pystray` isn't installed there: [requirements.txt](requirements.txt) marks it `sys_platform != "linux"` (on Linux it would pull in `python-xlib`, which isn't hash-pinned) and [scripts/lock_requirements.py](scripts/lock_requirements.py) keeps the marker.
+- [install-linux.sh](install-linux.sh) and [uninstall-linux.sh](uninstall-linux.sh). The update helper runs in its own systemd unit, since systemd stops everything left in a service when its main process exits.
+- Linux wording in alerts ([orbi/tamper.py](orbi/tamper.py)) and in the migrate tool.
+
+**Docker:**
+- [Dockerfile](Dockerfile), [compose.yaml](compose.yaml) and `.dockerignore`.
+- [orbi/osdep/container.py](orbi/osdep/container.py), chosen when `ORBI_CONTAINER=1` (the image sets it): Linux's networking, with saved passwords sealed by a key file (HMAC-SHA256 in counter mode with an HMAC tag, the construction `orbi/migrate.py` uses for move files), the tamper-evidence copy in a file, and `docker stop` counted as Quit.
+- The updater, its API and the Updates card refuse to update a container in place and say to use a new image.
+
+**Also on Windows and macOS** (small fixes found along the way):
+- A saved router password that can't be decrypted (its key lost, say) no longer stops the app starting: it starts without the router and logs that the password needs entering again under More → Router ([orbi/monitor.py](orbi/monitor.py)).
+- On macOS, alerts raised before the tray icon appears, or with `--no-tray`, now show as notifications too.
+- The second DHCP server check's hint says "a firewall on this PC" instead of "Windows Firewall".
+
+**Tests:** [tests/test_osdep_linux.py](tests/test_osdep_linux.py) and [tests/test_osdep_container.py](tests/test_osdep_container.py), plus Linux and container cases in `tests/test_routercert.py`, `tests/test_updater.py` and `tests/test_monitor.py`. The suite passes on Linux, natively and inside the image (see [Development](#development)).
+
+---
+
+*The rest of this README is upstream's, written for Windows with notes for macOS. On Linux everything works the same, except as listed in [How Linux differs](#how-linux-differs).*
 
 ## What it does
 
@@ -79,7 +176,7 @@ A local replacement for the Netgear Orbi app. It runs on a Windows PC or a Mac, 
 - The Orbi doesn't report who is connected to its VPN server.
 - Settings only available on the router's admin pages (DNS, Block Sites, schedules, block rules, VPN status) are read and changed by driving those pages in a headless Firefox. Firefox must stay installed.
 
-## Install / uninstall
+## Install / uninstall (Windows)
 
 ```powershell
 .\install.ps1              # venv + dependencies, auto-start at logon with watchdog, starts it now
@@ -129,6 +226,8 @@ Everything else — the dashboard at http://localhost:8470, the PIN, profiles, s
 
 ## Updating
 
+> **This fork:** the in-app updater below checks and installs *upstream's* releases, which don't have the Linux support. So install this fork from git and update it as described in [Keeping this fork up to date](#keeping-this-fork-up-to-date). Clicking Update in a zip download of this fork would put upstream's release in its place: on Linux that fails and the current version is put back; on Windows and macOS it drops this fork's small fixes.
+
 Download the zip from GitHub (Code → Download ZIP) and the app can update itself. Clone with git instead if you'd rather review every change yourself; a git copy never updates itself.
 
 - Twice a day it checks this repository's version tags (`vX.Y.Z`) for a newer release. You get a Windows notification, and **More → App → Updates** shows what changed. Turning updates off there stops both the check and installing.
@@ -138,7 +237,7 @@ Download the zip from GitHub (Code → Download ZIP) and the app can update itse
 - Nothing installs without someone clicking Update. A copy cloned with git is never touched: update it with `git pull` and restart the app.
 - Copies installed before version 1.1.2 have no working updater, so update those once by hand: download the zip, copy its files over the old folder, and restart the app. Versions before 1.1.3 don't check signatures; they start checking once they're on 1.1.3.
 
-**Publishing an update** (only from the PC with the release key): set `VERSION` to the new number (e.g. `1.2.0`) and commit. Then run `.venv\Scripts\python scripts\release.py 1.2.0 "What changed"`, which adds the notes to `CHANGELOG.md` (as its own commit) and creates the signed tag, and `git push origin main --tags`. The notes are shown in the app as the release notes, so write them for users. A tag made with plain `git tag` won't install.
+**Publishing an update** (only from the PC with the release key): set `VERSION` to the new number (e.g. `1.2.0`) and commit. Then run `.venv\Scripts\python scripts\release.py 1.2.0 "What changed"`, which adds the notes to `CHANGELOG.md` (as its own commit) and creates the signed tag, and `git push origin main --tags`. The notes are shown in the app as the release notes, so write them for users. A tag made with plain `git tag` won't install. This fork doesn't publish releases: only upstream's key can sign them, and `VERSION` stays at the upstream version this fork is based on.
 
 ## Development
 
@@ -147,8 +246,8 @@ orbi/router.py     Orbi SOAP access (pynetgear) — serialized, retried, normali
 orbi/monitor.py    health checks, outage tracking, scans, speed tests, block enforcement
 orbi/parental.py   pure schedule/pause logic
 orbi/web.py        FastAPI API + serves web/
-orbi/tray.py       menu-bar / tray icon and notifications (cross-platform via pystray)
-orbi/osdep/        platform layer: windows.py / macos.py behind one interface (secrets, tamper log,
+orbi/tray.py       menu-bar / tray icon and notifications (Windows and macOS, via pystray; Linux runs without one)
+orbi/osdep/        platform layer: windows.py / macos.py / linux.py / container.py (Docker) behind one interface (secrets, tamper log,
                    boot time, single-instance, notifications, geckodriver pin, update helper)
 orbi/routerui.py   router admin pages via headless Firefox (reads/writes), router log via plain HTTPS
 orbi/filtering.py  family-DNS providers, live verification, safe apply with rollback
@@ -159,8 +258,11 @@ scripts/lock_requirements.py  regenerate the hash-pinned requirements.txt from r
 orbi/routercert.py router certificate pinning (trust on first use) for every connection that carries the password
 orbi/geckodriver.py the pinned geckodriver version and its hashes; to upgrade, verify the new release and update all three
 web/               the app (vanilla JS, no build step)
+install-linux.sh, uninstall-linux.sh   this fork: the native Linux install (systemd user service)
+Dockerfile, compose.yaml               this fork: the Docker image and how to run it
 ```
 
 - `pip install -r requirements.txt`, then `pip install -r requirements-dev.txt`, then `pytest`. `requirements.txt` pins every package with its hashes; change versions in `requirements.in` and run `scripts/lock_requirements.py`. The tests use a fake router: schedules (including overnight and week-wrap), precedence of pause, extra time and schedules, enforcement and self-healing, outage detection, auth and lockout, and the full API.
 - `tests/live/live_e2e.py <url> <mac> <ip>` runs against a real router through a running instance. It briefly pauses one test device and confirms with ping that the device really goes offline.
 - `tests/live/screenshots.py <url> <pin> <outdir> [light]` takes phone-sized screenshots of every screen.
+- **This fork, on Linux:** set up the same way with `.venv/bin/python`. To run the suite inside the image as well: `docker build -t orbi-control:test .`, then `docker run --rm -v "$PWD/tests:/app/tests:ro" -v "$PWD/scripts:/app/scripts:ro" -e ORBI_SECRET_KEY_FILE=/tmp/test.key orbi-control:test sh -c 'pip install -q --target /tmp/pt pytest httpx && PYTHONPATH=/tmp/pt python -m pytest -q -p no:cacheprovider tests'`. One test is Windows-only and one only applies to a git checkout, so they're skipped.

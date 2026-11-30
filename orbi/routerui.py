@@ -76,7 +76,7 @@ class RouterUI:
         opts.profile = FirefoxProfile(str(profile_dir))
         shutil.rmtree(profile_dir, ignore_errors=True)  # Selenium has copied it
         opts.enable_bidi = True
-        service = Service(executable_path=str(geckodriver.path()))  # pinned and hash-checked
+        service = Service(executable_path=str(geckodriver.path()), service_args=osdep.geckodriver_args())  # pinned and hash-checked
         service.creation_flags = osdep.SERVICE_CREATION_FLAGS  # Windows: CREATE_NO_WINDOW; POSIX: 0
         self.d = webdriver.Firefox(options=opts, service=service)
         self.d.set_page_load_timeout(40)

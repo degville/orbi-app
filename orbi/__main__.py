@@ -1,7 +1,8 @@
-"""Entry point: `pythonw -m orbi` (tray + server) or `python -m orbi --no-tray` (server only)."""
+"""Entry point: `pythonw -m orbi` (tray + server) or `python -m orbi --no-tray` (server only, as always on Linux)."""
 import argparse
 import logging
 import os
+import signal
 import sys
 import threading
 import webbrowser
@@ -61,7 +62,7 @@ def main():
     tray = None
     log.info("Orbi Control %s", updater.current_version())
     update_note = updater.record_result(store, config.DATA_DIR)
-    monitor = Monitor(store, notify=lambda t, m: tray and tray.notify(t, m))
+    monitor = Monitor(store, notify=lambda t, m: tray.notify(t, m) if tray else osdep.notify(t, m))
     monitor.tamper = tamper.Tamper(monitor)
     monitor.start()
 
@@ -78,7 +79,12 @@ def main():
     log.info("Orbi Control starting on port %s and %s (this PC only)", port, local_port)
     local_thread = threading.Thread(target=local.run, name="web-local", daemon=True)
     local_thread.start()
-    if args.no_tray:
+    if args.no_tray or osdep.IS_LINUX:  # Linux runs as a background service, with no tray icon
+        if osdep.IS_CONTAINER:
+            def stopped(*_):  # `docker stop` is the container's Quit; uvicorn hands SIGTERM on once it has shut down
+                monitor.tamper.stopped("Stopped by the container runtime")
+                sys.exit(0)
+            signal.signal(signal.SIGTERM, stopped)
         server.run()
         local.should_exit = True
         return

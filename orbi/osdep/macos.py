@@ -206,6 +206,10 @@ GECKODRIVER = {
 }
 
 
+def geckodriver_args() -> list[str]:
+    return []
+
+
 # ---- update / rollback helper (bash; runs from the old code, outlives this process) ----
 HELPER = r'''#!/bin/bash
 # args: AppPid Root Backup Port DataDir Version ReqChanged

@@ -132,6 +132,10 @@ GECKODRIVER = {
 }
 
 
+def geckodriver_args() -> list[str]:
+    return []
+
+
 # ---- update / rollback helper (runs from the old code, outlives this process) ----
 HELPER = r'''
 param([int]$AppPid, [string]$Root, [string]$Backup, [int]$Port, [string]$DataDir, [string]$Version, [int]$ReqChanged)

@@ -187,7 +187,11 @@ class Monitor:
     # ---- router ----
     def _default_router(self):
         s = config.load()
-        pw = config.router_password(s)
+        try:
+            pw = config.router_password(s)
+        except Exception:  # e.g. sealed with a key that's since been lost: ask for it again rather than fail to start
+            log.exception("couldn't read the saved router password; enter it again under More → Router")
+            return None
         return RouterClient(s["router_host"], pw, s["router_user"]) if pw else None
 
     def _default_ui(self):
@@ -2028,7 +2032,7 @@ class Monitor:
             return self.state.get("update") or {}
         st = updater.check()
         self.state["update"] = st
-        if st["available"] and not st["git_checkout"] and self.store.get("update_notified") != st["latest"]:
+        if st["available"] and not st["git_checkout"] and not st["container"] and self.store.get("update_notified") != st["latest"]:
             self.store.put("update_notified", st["latest"])
             self.store.event("update", f"Orbi Control {st['latest']} is available", detail="More → App → Updates")
             self.notify("Update available", f"Orbi Control {st['latest']} is ready to install (More → App → Updates).")

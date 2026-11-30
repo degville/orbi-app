@@ -445,3 +445,13 @@ def test_outage_still_going_at_restart_is_carried_on(monitor, monkeypatch):
     monitor.check_health()
     ev = monitor.store.one("SELECT * FROM events WHERE id=?", (eid,))
     assert ev["end_ts"] and "Back after" in ev["detail"] and monitor.state["outage_id"] is None
+
+
+def test_a_router_password_that_cant_be_read_doesnt_stop_the_app(tmp_config, monkeypatch):
+    from orbi import config
+    from orbi.store import Store
+    monkeypatch.setattr(monitor_mod, "local_macs", lambda: set())
+    config.save({"router_password_enc": "sealed:bm90IGEgcmVhbCBzZWFsZWQgc2VjcmV0"})  # e.g. its key was lost
+    m = monitor_mod.Monitor(Store(tmp_config / "orbi.db"))
+    m.reload_router()
+    assert m.router is None  # until the password is entered again

@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # pystray needs these on macOS only, so a Windows resolve never sees them. They're pinned here, with the same hashes,
 # so the Mac installs them with hash checking like everything else. Keep in step with pystray's darwin requirement.
 MACOS_ONLY = {"pyobjc-core": "13.1", "pyobjc-framework-Cocoa": "13.1", "pyobjc-framework-Quartz": "13.1"}
+# Linux runs without a tray icon, so pystray (which would pull in python-xlib there) isn't installed on it.
+NOT_ON_LINUX = {"pystray"}
 
 
 def main():
@@ -24,7 +26,7 @@ def main():
                         "--report", str(report), "-r", str(ROOT / "requirements.in")], check=True)
         installs = json.loads(report.read_text("utf-8"))["install"]
     pins = sorted(((i["metadata"]["name"], i["metadata"]["version"]) for i in installs), key=lambda x: x[0].lower())
-    entries = [(name, version, "") for name, version in pins]
+    entries = [(name, version, ' ; sys_platform != "linux"' if name in NOT_ON_LINUX else "") for name, version in pins]
     entries += [(name, version, ' ; sys_platform == "darwin"') for name, version in sorted(MACOS_ONLY.items())]
     lines = ["# Every dependency, pinned with its published SHA-256 hashes (pip then refuses anything else).",
              "# Generated from requirements.in by scripts/lock_requirements.py; don't edit by hand.", ""]

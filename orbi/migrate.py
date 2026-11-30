@@ -218,7 +218,9 @@ def main(argv=None) -> int:
         else:
             m = import_(a.file, getpass.getpass("Passphrase: "), force=a.force)
             print(f"Imported Orbi Control data from {m['from']} (version {m['version']}) into {config.DATA_DIR}.")
-            print("Start Orbi Control now (install-macos.sh does it), sign in with your usual PIN, and delete the move file.")
+            installer = ("docker compose up -d" if osdep.IS_CONTAINER else "install-linux.sh" if osdep.IS_LINUX
+                         else "install-macos.sh")
+            print(f"Start Orbi Control now ({installer} does it), sign in with your usual PIN, and delete the move file.")
     except (MoveError, OSError) as ex:
         print(f"Error: {ex}", file=sys.stderr)
         return 1

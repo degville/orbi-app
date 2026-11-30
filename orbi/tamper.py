@@ -25,11 +25,12 @@ from . import config, osdep, store as store_mod
 log = logging.getLogger(__name__)
 
 # The tamper-evidence log's user-facing name differs by OS; Windows wording is kept verbatim.
-OS_NAME = "Windows" if osdep.IS_WINDOWS else "macOS"
-LOG_NAME = osdep.SYSTEM_LOG_NAME  # "the Windows Event Log" / "the macOS system log"
-LOG_TITLE = "Windows Event Log" if osdep.IS_WINDOWS else "System log"
+OS_NAME = "Windows" if osdep.IS_WINDOWS else "macOS" if osdep.IS_MAC else "Linux"
+LOG_NAME = osdep.SYSTEM_LOG_NAME  # "the Windows Event Log" / "the macOS system log" / "the systemd journal"
+LOG_TITLE = "Windows Event Log" if osdep.IS_WINDOWS else "Tamper log" if osdep.IS_CONTAINER else "System log"
 KILL_TOOLS = ("Task Manager, PowerShell or the scheduler" if osdep.IS_WINDOWS
-              else "Activity Monitor, the terminal or launchd")
+              else "Activity Monitor, the terminal or launchd" if osdep.IS_MAC
+              else "Docker (docker kill) or the host" if osdep.IS_CONTAINER else "the terminal or systemd")
 
 SOURCE = "Orbi Control"
 MIRROR, CHECKPOINT, TAMPER, STOPPED = 1, 2, 3, 4  # Event Log event IDs

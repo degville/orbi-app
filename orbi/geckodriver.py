@@ -2,11 +2,11 @@
 
 Without this, Selenium downloads whatever geckodriver it likes from GitHub on first use, outside the
 hash-pinned dependencies. Here the release archive and the program inside it must match the hashes in
-osdep.GECKODRIVER (one pin per OS: a win64 .zip, a macos-aarch64 .tar.gz) before the app will run it,
-and they are checked again every time it starts.
+osdep.GECKODRIVER (one pin per OS: a win64 .zip, a macos-aarch64 .tar.gz, a linux64 or linux-aarch64 .tar.gz)
+before the app will run it, and they are checked again every time it starts.
 
 To move to a newer geckodriver: download each OS's release archive, check it against Mozilla's
-published signature, and update VERSION and both hashes in osdep/windows.py and osdep/macos.py.
+published signature, and update VERSION and the hashes in osdep/windows.py, osdep/macos.py and osdep/linux.py.
 """
 import hashlib
 import io
@@ -34,7 +34,7 @@ def _sha256(data: bytes) -> str:
 
 
 def _extract(data: bytes) -> bytes:
-    """The geckodriver binary out of the downloaded archive (zip on Windows, tar.gz on macOS)."""
+    """The geckodriver binary out of the downloaded archive (zip on Windows, tar.gz elsewhere)."""
     if SPEC["archive"] == "zip":
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             return z.read(SPEC["member"])

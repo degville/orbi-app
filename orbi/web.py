@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import auth, config, parental, tls, updater
+from . import auth, config, osdep, parental, tls, updater
 from .guard import KEEP_DAYS as PIN_KEEP_DAYS, PinGuard
 from .monitor import Monitor, fmt_duration, network_of as monitor_network_of
 from .store import ACTOR
@@ -1627,7 +1627,8 @@ def create_app(monitor: Monitor) -> FastAPI:
 
     # ---------- app updates ----------
     def update_status():
-        st = dict(monitor.state.get("update") or {"current": updater.current_version(), "git_checkout": updater.is_git_checkout()})
+        st = dict(monitor.state.get("update") or {"current": updater.current_version(), "git_checkout": updater.is_git_checkout(),
+                                                  "container": osdep.IS_CONTAINER})
         st.pop("zip", None)
         return st | {"current": updater.RUNNING, "auto_check": config.load()["check_updates"], "job": monitor.jobs.get("update")}
 
@@ -1660,6 +1661,8 @@ def create_app(monitor: Monitor) -> FastAPI:
             return res
         if updater.is_git_checkout():
             raise HTTPException(409, "This copy is a git checkout. Update it with git pull instead.")
+        if osdep.IS_CONTAINER:
+            raise HTTPException(409, "This copy runs in a container. Update it with a new image instead.")
         if not monitor.run_job("update", work):
             raise HTTPException(409, "An update is already running")
         return {"ok": True}

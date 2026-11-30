@@ -980,7 +980,8 @@ function updatesCard(settings) {
     act(null, () => api("/api/settings", { method: "PATCH", body: { check_updates: e.target.checked } }), e.target.checked ? "Will check for updates" : "Updates off").catch(() => (e.target.checked = !e.target.checked)) });
   const show = (u) => {
     const body = [h("h2", {}, "Updates"), h("div", {}, `Version ${u.current}`)];
-    if (u.git_checkout) body.push(h("div", { class: "muted small" }, "This copy is a git checkout, so it updates with git pull instead."));
+    if (u.container) body.push(h("div", { class: "muted small" }, "This copy runs in a container, so it updates with a new image instead."));
+    else if (u.git_checkout) body.push(h("div", { class: "muted small" }, "This copy is a git checkout, so it updates with git pull instead."));
     else if (u.error) body.push(h("div", { class: "error-text" }, u.error));
     else if (u.available) body.push(
       h("div", { style: "font-weight:600;margin-top:6px" }, `Version ${u.latest} is available`),
@@ -1291,7 +1292,7 @@ function securityChecklistCard() {
           : rogue.length ? `Besides the Orbi, ${rogue.join(", ")} handed out addresses (${ago(dh.ts)}). Details in History.`
           : dh.pc_server && dh.pc_server !== lw.router_host ? `This PC got its address from ${dh.pc_server}, not the Orbi. Details in History.`
           : Object.keys(dh.servers || {}).length ? `Only the Orbi hands out addresses (checked ${ago(dh.ts)}).`
-          : "Nothing answered the check, not even the Orbi. Windows Firewall may be blocking it on this PC.", checkNow);
+          : "Nothing answered the check, not even the Orbi. A firewall on this PC may be blocking it.", checkNow);
 
       const vf = vs.devices.flatMap((d) => d.findings.filter((f) => f.severity !== "info").map((f) => ({ ...f, device: d.name })));
       add(!vs.enabled || !vs.ts ? "warn" : vf.some((f) => f.severity === "bad") ? "bad" : vf.length ? "warn" : true, "Device check",

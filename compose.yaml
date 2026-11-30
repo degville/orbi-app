@@ -1,0 +1,21 @@
+# Orbi Control on a Linux host: `docker compose up -d --build`, then open http://<this host>:8470 and choose a PIN.
+services:
+  orbi-control:
+    build: .
+    image: orbi-control
+    restart: unless-stopped
+    # The app watches the home network itself (the ARP table, multicast, and this machine's own hardware address, so it
+    # never blocks itself), which only works on the host's network, not Docker's private one.
+    network_mode: host
+    volumes:
+      - orbi-data:/data                    # settings, history and logs: back this up
+      - orbi-keys:/keys                    # the key that seals saved passwords: keep it, apart from /data backups
+      - /etc/localtime:/etc/localtime:ro   # schedules run on this host's local time
+    shm_size: 512m                         # Firefox needs more shared memory than Docker's 64 MB default
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]                        # and nothing in the image is setuid, so no-new-privileges isn't needed
+
+volumes:
+  orbi-data:
+  orbi-keys:

@@ -117,6 +117,7 @@ def _info(tag_name: str) -> dict:
 def check() -> dict:
     cur = current_version()
     out = {"current": cur, "latest": None, "available": False, "notes": "", "git_checkout": is_git_checkout(),
+           "container": osdep.IS_CONTAINER,
            "checked": time.time(), "error": None}
     try:
         info = latest()
@@ -209,6 +210,8 @@ def apply(info: dict, data_dir: Path, port: int, launch_helper=None) -> dict:
     restart helper is running; the caller should then exit the app."""
     if is_git_checkout():
         raise UpdateError("This copy is a git checkout. Update it with git pull instead.")
+    if osdep.IS_CONTAINER:
+        raise UpdateError("This copy runs in a container. Update it with a new image instead.")
     version = info.get("version") or info["latest"]  # accepts latest() or check() output
     if not parse(version):
         raise UpdateError(f"Bad version {version!r}")

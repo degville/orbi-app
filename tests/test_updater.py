@@ -25,7 +25,7 @@ def make_zip(version="1.2.0", files=None, top="orbi-app-1.2.0"):
 
 @pytest.fixture
 def install(tmp_path, monkeypatch):
-    """A fake installed copy (not a git checkout) at version 1.1.0."""
+    """A fake installed copy (not a git checkout or a container) at version 1.1.0."""
     root = tmp_path / "app"
     (root / "orbi").mkdir(parents=True)
     (root / "orbi" / "__main__.py").write_text("# old app\n")
@@ -37,6 +37,7 @@ def install(tmp_path, monkeypatch):
     (root / "VERSION").write_text("1.1.0\n")
     (root / "requirements.txt").write_text("pynetgear==0.10.10\n")
     monkeypatch.setattr(updater, "ROOT", root)
+    monkeypatch.setattr(updater.osdep, "IS_CONTAINER", False)
     data = tmp_path / "data"
     data.mkdir()
     monkeypatch.setattr(updater, "PUBLIC_KEY", ed25519.public_key(TEST_KEY))
@@ -146,6 +147,15 @@ def test_git_checkout_is_never_updated(install):
     (root / ".git").mkdir()
     with pytest.raises(updater.UpdateError, match="git pull"):
         updater.apply({"version": "1.2.0", "zip": "z"}, data, 8470, launch_helper=lambda *a: None)
+
+
+def test_container_is_never_updated_in_place(install, monkeypatch):
+    root, data = install
+    monkeypatch.setattr(updater.osdep, "IS_CONTAINER", True)
+    with pytest.raises(updater.UpdateError, match="new image"):
+        updater.apply({"version": "1.2.0", "zip": "z"}, data, 8470, launch_helper=lambda *a: None)
+    monkeypatch.setattr(updater, "latest", lambda: None)
+    assert updater.check()["container"]
 
 
 def test_record_result(install, tmp_path):
